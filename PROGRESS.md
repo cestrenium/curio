@@ -42,16 +42,22 @@
 
 ### In progress
 
-- Watching `build` workflow (Docker pull + pacman -Syu + binutils
-  build). Expected 15-30 minutes.
+- (nothing)
 
-### Next
+### Done (final)
 
-- If build succeeds, the `test` job (reusable workflow call) runs next.
-- If test succeeds, trigger `publish.yml` with the build run id.
-- Verify the public R2 URL returns the database after publish.
-- Record results in TEST-RESULTS.md.
-- If any step fails, diagnose and patch.
+- Build workflow green (run 47482412990): `arm-none-eabi-binutils`
+  built inside `termux/termux-docker-pacman`, `.pkg.tar.xz` artifact
+  uploaded.
+- Test workflow green (same run): `repo-add` generated `curio.db.tar.gz`
+  and `curio.files.tar.gz`; pacman synced, searched, queried, installed,
+  and the binaries (`arm-none-eabi-as`, `-ld`, `-objcopy`) work.
+- Publish workflow green (run 47482910797): package archive, files db,
+  and package db uploaded to R2 under `curio/x86_64/`; public URL
+  returns the db tarball with 1 package entry.
+- Public URL verified manually: HTTP 200 for `curio.db.tar.gz`,
+  `curio.files.tar.gz`, and the `.pkg.tar.xz` package archive.
+- Full failure history and root causes documented in TEST-RESULTS.md.
 
 ## Outstanding
 
