@@ -1,64 +1,74 @@
 # Progress
 
-## 2026-12-05 (session 1)
+## 2026-12-05 (session 4)
 
-### Done
+### Branch refactoring
 
-- Decoded GitHub PAT, authenticated `gh` CLI as `ancientcatz`.
-- Verified admin access on `cestrenium/curio`; repo was empty.
-- Installed latest `gh` (v2.106.1) to `/home/z/.local/bin`.
-- Configured git author/committer: `Líng Yì <ancientcatz@proton.me>`.
-- Cloned repo to `/home/z/my-project/work/curio`.
-- Created `feat/curio-builder` and orphan `docs/sessions`.
-- Loaded `human-writing-azzar` skill; reviewed its `ai-tells.md` and
-  `standards.md`. No em dashes, no rule-of-three, no marketing filler.
-- Dispatched research agent. Findings in RESEARCH.md.
+- Renamed `feat/curio-builder` to `alpha` (local + remote).
+- Merged `feat/curio-builder-image` into `alpha` (Dockerfile + image.yml).
+- `alpha` is now the staging branch. `main` remains the future production branch.
 
-### Done (continued)
+### Consolidated CI/CD
 
-- Wrote `config/curio.conf`, `config/makepkg.conf`.
-- Wrote `builder/curio-builder` and `builder/lib/{common,discover,
-  pkgbuild,build,repo,publish}.sh`. All pass `bash -n`.
-- Verified locally: `curio-builder list` finds the package;
-  `curio-builder check` passes; PKGBUILD metadata extraction works.
-- Placed attached `arm-none-eabi-binutils` PKGBUILD at
-  `packages/arm-none-eabi-binutils/PKGBUILD`.
-- Wrote four workflows: `validate.yml`, `build.yml`, `test.yml`,
-  `publish.yml`. All pass YAML parse.
-- Wrote `README.md` and `docs/{architecture,builder-cli,
-  pkgbuild-conventions,adding-packages,r2-publishing,troubleshooting}.md`.
-- Pushed `feat/curio-builder` (5 commits).
-- Configured R2 GitHub Actions variables (`R2_ACCOUNT_ID`, `R2_BUCKET`,
-  `R2_ENDPOINT`, `R2_PUBLIC_URL`) and secrets (`R2_API_TOKEN`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) via `gh`.
-- Discovered the PAT cannot change the default branch (lacks
-  Administration write). The orphan `docs/sessions` branch is default
-  because it was pushed before `main` had any commits.
-- Mirrored workflow files to `docs/sessions/.github/workflows/` with a
-  README explaining why. This registered the workflows with GitHub
-  Actions.
-- Triggered `validate` (run 47478095994): success.
-- Triggered `build` (run 47478110891): in progress.
+Replaced four workflow files (build.yml, test.yml, publish.yml,
+validate.yml) with a single `ci.yml` containing four jobs:
 
-### In progress
+1. **lint** — runs `curio-builder check` and `scripts/dev/lint.sh`
+   which validates PKGBUILDs and checks for duplicate packages
+   against our own R2 repos. Only our repos are queried; no external
+   repositories. Determines the repo name from the branch (alpha ->
+   curio-alpha, main -> curio) and whether publishing should happen.
+2. **build** — matrix (x86_64, aarch64) inside the GHCR image. For
+   workflow_dispatch with package names, builds only those packages.
+3. **test** — integration test per arch. Uses CURIO_REPO_NAME for
+   the pacman.conf section name and database filename so it matches
+   the branch-specific repo.
+4. **publish** — conditional on push or workflow_dispatch to alpha
+   or main. Signs databases with GPG, uploads to R2 under the
+   branch-specific repo name, verifies the public URL.
 
-- (nothing)
+Triggers:
+- push to alpha or main (paths: packages/**, builder/**, config/**,
+  scripts/dev/**, .github/workflows/ci.yml)
+- pull_request (same paths; lint + build + test only, no publish)
+- workflow_dispatch with `packages` input (space-separated; bumps
+  pkgrel, commits, builds, publishes)
 
-### Done (final)
+Concurrency: cancel in-progress for PRs only.
 
-- Build workflow green (run 47482412990): `arm-none-eabi-binutils`
-  built inside `termux/termux-docker-pacman`, `.pkg.tar.xz` artifact
-  uploaded.
-- Test workflow green (same run): `repo-add` generated `curio.db.tar.gz`
-  and `curio.files.tar.gz`; pacman synced, searched, queried, installed,
-  and the binaries (`arm-none-eabi-as`, `-ld`, `-objcopy`) work.
-- Publish workflow green (run 47482910797): package archive, files db,
-  and package db uploaded to R2 under `curio/x86_64/`; public URL
-  returns the db tarball with 1 package entry.
-- Public URL verified manually: HTTP 200 for `curio.db.tar.gz`,
-  `curio.files.tar.gz`, and the `.pkg.tar.xz` package archive.
-- Full failure history and root causes documented in TEST-RESULTS.md.
+### New scripts
 
-## Outstanding
+- `scripts/dev/lint.sh` — PKGBUILD validation + duplicate check
+  against our own R2 repos. Downloads the repo database and flags
+  packages that already exist with the same version+pkgrel.
+- `scripts/dev/bump-pkgrel.sh` — increments pkgrel in a PKGBUILD
+  and regenerates .SRCINFO.
 
-See TODO.md.
+### Branch-based repo routing
+
+| Branch | Repo name on R2 | R2 key prefix |
+|--------|----------------|---------------|
+| alpha  | curio-alpha    | curio-alpha/  |
+| main   | curio          | curio/        |
+
+The repo name is determined in the lint job and passed through
+CURIO_REPO_NAME to the test container and the publish step.
+
+### Successful run
+
+Run 47516079243: all six jobs green (lint, build x86_64, build
+aarch64, test x86_64, test aarch64, publish). Published to
+curio-alpha on R2. All objects return HTTP 200.
+
+### Fixes during this session
+
+1. Renamed feat/curio-builder to alpha.
+2. Merged feat/curio-builder-image into alpha.
+3. Created ci.yml consolidating all workflows.
+4. Added lint.sh with duplicate check against our own repos.
+5. Added bump-pkgrel.sh for manual rebuilds.
+6. Fixed test-in-container.sh to use CURIO_REPO_NAME for the
+   pacman.conf section name (was hardcoded [curio]).
+7. Fixed GPG signing glob to use CURIO_REPO_NAME (was hardcoded
+   curio.db.tar.gz).
+8. Allowed workflow_dispatch on alpha/main to publish (was push-only).
