@@ -84,7 +84,37 @@ the termux-pacman matrix. The initial test package
 
 - `main`: only merged, reviewed work. Empty for now.
 - `feat/curio-builder`: implementation.
-- `docs/sessions`: orphan branch with these notes.
+- `docs/sessions`: orphan branch with these notes, currently the
+  default branch (see D13).
 
 No commits to `main` until the system is end-to-end functional and the
 task owner signs off.
+
+## D13. Default branch is docs/sessions
+
+The PAT provided for this task lacks Administration write permission,
+so the default branch cannot be changed via `gh repo edit`. The orphan
+`docs/sessions` branch became default because it was pushed before
+`main` had any commits.
+
+Consequence: GitHub Actions only registers workflows that exist on the
+default branch. The workflow files are mirrored to
+`docs/sessions/.github/workflows/` solely for registration. The
+canonical copies live on `feat/curio-builder`. A README in that mirror
+directory explains the maintenance procedure.
+
+Once `main` is bootstrapped with workflow files and made the default
+branch (by someone with Administration write, or via the GitHub web
+UI), the mirror is removed from `docs/sessions` and this decision is
+revisited.
+
+## D14. Triggering workflows
+
+Push events on `feat/curio-builder` fire the workflows once the same
+files exist on the default branch (`docs/sessions`). Push triggers
+also require the path filter to match (changes under `packages/`,
+`builder/`, `config/`, or the workflow files themselves).
+
+For manual runs, `gh workflow run <file> --ref feat/curio-builder` is
+used. `workflow_dispatch` and `workflow_call` only work after the
+workflow file is registered on the default branch.
