@@ -1,0 +1,14 @@
+# Build artifacts
+/build/
+/repo/
+
+# Editor / OS
+*.swp
+.DS_Store
+*~
+
+# Local state
+.env
+.ghenv
+*.log
+index-page/curio-index
