@@ -1,74 +1,60 @@
 # Progress
 
-## 2026-12-05 (session 4)
+## 2026-12-06 (session 5)
 
-### Branch refactoring
+### Keyring package
 
-- Renamed `feat/curio-builder` to `alpha` (local + remote).
-- Merged `feat/curio-builder-image` into `alpha` (Dockerfile + image.yml).
-- `alpha` is now the staging branch. `main` remains the future production branch.
+Created `packages/curio-keyring/` — a standalone pacman package that
+installs the Curio Dev GPG public key into the pacman keyring.
 
-### Consolidated CI/CD
+Files:
+- `PKGBUILD`: arch=('any'), installs curio-dev.pub.asc to
+  $PREFIX/share/pacman/keyrings/
+- `curio-keyring.install`: post_install runs pacman-key --add and
+  pacman-key --lsign-key 16644DAA03DD07BC; post_remove deletes the key
+- `curio-dev.pub.asc`: the actual GPG public key (fetched from R2)
+- `.SRCINFO`, `REUSE.toml`, `LICENSES/0BSD.txt`
 
-Replaced four workflow files (build.yml, test.yml, publish.yml,
-validate.yml) with a single `ci.yml` containing four jobs:
+### Builder changes for 'any' arch packages
 
-1. **lint** — runs `curio-builder check` and `scripts/dev/lint.sh`
-   which validates PKGBUILDs and checks for duplicate packages
-   against our own R2 repos. Only our repos are queried; no external
-   repositories. Determines the repo name from the branch (alpha ->
-   curio-alpha, main -> curio) and whether publishing should happen.
-2. **build** — matrix (x86_64, aarch64) inside the GHCR image. For
-   workflow_dispatch with package names, builds only those packages.
-3. **test** — integration test per arch. Uses CURIO_REPO_NAME for
-   the pacman.conf section name and database filename so it matches
-   the branch-specific repo.
-4. **publish** — conditional on push or workflow_dispatch to alpha
-   or main. Signs databases with GPG, uploads to R2 under the
-   branch-specific repo name, verifies the public URL.
+- `build.sh`: set CARCH=any when the PKGBUILD arch array contains
+  'any', so makepkg produces a -any.pkg.tar.xz filename
+- `repo.sh`: stage 'any' arch packages in every configured arch
+  directory so pacman clients on any arch can find them
 
-Triggers:
-- push to alpha or main (paths: packages/**, builder/**, config/**,
-  scripts/dev/**, .github/workflows/ci.yml)
-- pull_request (same paths; lint + build + test only, no publish)
-- workflow_dispatch with `packages` input (space-separated; bumps
-  pkgrel, commits, builds, publishes)
+### Installation script
 
-Concurrency: cancel in-progress for PRs only.
+Created `scripts/install.sh` — an autonomous script that sets up the
+Curio repository on a Termux system:
 
-### New scripts
+1. Verifies Termux environment (PREFIX, pacman, pacman-key, gpg, arch)
+2. Prompts [Y/n] (defaults to yes on Enter)
+3. Adds [curio-alpha] to pacman.conf if not present
+4. Downloads curio-keyring package + .sig + pubkey from R2
+5. Verifies the package signature with gpg --verify
+6. Installs with pacman -U --noconfirm
+7. Runs pacman -Sy
+8. Cleans up all temp files via trap EXIT
 
-- `scripts/dev/lint.sh` — PKGBUILD validation + duplicate check
-  against our own R2 repos. Downloads the repo database and flags
-  packages that already exist with the same version+pkgrel.
-- `scripts/dev/bump-pkgrel.sh` — increments pkgrel in a PKGBUILD
-  and regenerates .SRCINFO.
+Never installs a package that fails signature verification. Handles
+errors with meaningful messages. No interaction needed after the
+initial confirmation.
 
-### Branch-based repo routing
+### Verified
 
-| Branch | Repo name on R2 | R2 key prefix |
-|--------|----------------|---------------|
-| alpha  | curio-alpha    | curio-alpha/  |
-| main   | curio          | curio/        |
+CI run 47596859310: all six jobs green (lint, build x86_64, build
+aarch64, test x86_64, test aarch64, publish). Keyring package
+published to curio-alpha on R2:
 
-The repo name is determined in the lint job and passed through
-CURIO_REPO_NAME to the test container and the publish step.
+- curio-alpha/x86_64/curio-keyring-20261205-0-any.pkg.tar.xz (HTTP 200)
+- curio-alpha/aarch64/curio-keyring-20261205-0-any.pkg.tar.xz (HTTP 200)
+- Both .sig files (HTTP 200)
+- curio-alpha/curio-dev.pub.asc (HTTP 200)
 
-### Successful run
+Both repo databases contain the keyring entry.
 
-Run 47516079243: all six jobs green (lint, build x86_64, build
-aarch64, test x86_64, test aarch64, publish). Published to
-curio-alpha on R2. All objects return HTTP 200.
-
-### Fixes during this session
-
-1. Renamed feat/curio-builder to alpha.
-2. Merged feat/curio-builder-image into alpha.
-3. Created ci.yml consolidating all workflows.
-4. Added lint.sh with duplicate check against our own repos.
-5. Added bump-pkgrel.sh for manual rebuilds.
-6. Fixed test-in-container.sh to use CURIO_REPO_NAME for the
-   pacman.conf section name (was hardcoded [curio]).
-7. Fixed GPG signing glob to use CURIO_REPO_NAME (was hardcoded
-   curio.db.tar.gz).
-8. Allowed workflow_dispatch on alpha/main to publish (was push-only).
+Install script download + verify logic tested manually:
+- All three files downloaded successfully
+- GPG signature verified: "Good signature from Curio Dev"
+- Package contents correct: installs curio-dev.pub.asc to
+  $PREFIX/share/pacman/keyrings/ with .INSTALL hook
